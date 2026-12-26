@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Amblight Core · Light lab</title>
+<style>
+*{box-sizing:border-box}body{background:#080e19;color:#f3f6fc;margin:0;font:16px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px}header,.line,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin:0 0 22px}h1{font-size:22px;margin:0;letter-spacing:-.8px}svg{width:34px;vertical-align:middle;margin:0 10px 4px 0}button{min-height:43px;background:linear-gradient(#263449,#172336);color:inherit;border:1px solid #435067;border-radius:14px;padding:0 17px;font:600 14px system-ui;cursor:pointer;box-shadow:0 2px 3px #0005}button[aria-pressed=true]{background:#153d41;color:#76fce8;border-color:#43c7bc}button:active{transform:scale(.96)}:focus-visible{outline:3px solid #86ffe7;outline-offset:2px}canvas{display:block;touch-action:none;cursor:crosshair;width:100%;border-radius:20px;background:#111c2d}p,footer{color:#a5b7cc;font-size:14px;line-height:1.5}nav{display:flex;gap:7px;flex-wrap:wrap}section{padding:18px 22px;background:#111c2c;border:1px solid #263549;border-radius:20px;margin-top:20px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px 32px;margin-top:20px}label{font-size:14px}output{float:right;color:#7ffae4;font-variant-numeric:tabular-nums}input{display:block;accent-color:#68ead9;width:100%;height:27px;margin:6px 0}strong{font:600 18px monospace;white-space:nowrap}i{width:20px;height:20px;display:inline-block;border-radius:50%;vertical-align:middle;margin-right:8px;border:1px solid #ffffff50}a{color:#8ce7e0}footer{margin:20px 0}#xy{font:12px monospace;color:#afc5da}#read{display:flex;align-items:center;gap:16px}#help{max-width:65%}@media(max-width:650px){main{padding:15px}h1{font-size:19px}section{padding:13px}.controls{grid-template-columns:1fr;gap:5px}section>.line{align-items:flex-start;flex-direction:column}button{font-size:13px;padding:0 10px}#xy{font-size:11px}#help{max-width:68%}section nav{width:100%}nav button{flex:1}#read{width:100%;justify-content:space-between;margin:5px 0}footer{font-size:12px}}
+</style>
+<main>
+<header><h1><svg viewBox="0 0 42 30" fill="none" stroke-width="4" stroke-linecap="round"><path stroke="#42e3cf" d="M3 22V8Q3 3 8 3H30"/><path stroke="#a582ff" d="M39 8V22Q39 27 34 27H12"/></svg>Amblight Core</h1><button id="lang">Türkçe</button></header>
+<canvas id="wall" tabindex="0" width="1440" height="810" aria-describedby="help"></canvas>
+<div class="line"><p id="help"></p><button id="play"></button></div>
+<section><div class="line"><nav><button data-scene="0"></button><button data-scene="1"></button><button data-scene="2"></button></nav><div id="read"><span id="xy"></span><strong><i id="chip"></i><span id="hex"></span></strong></div></div>
+<div class="controls"></div></section>
+<footer><span id="note"></span><button id="reset"></button></footer>
+</main>
+<script>
+// SPDX-License-Identifier: Apache-2.0
+const $=s=>document.querySelector(s),wall=$('#wall'),g=wall.getContext('2d');
+const presets=[[4,25,110,100]];
+let tr=navigator.language.startsWith('tr'),scene=0,x=.17,y=.48,playing=false,phase=0,drag=false;
+const text=(en,t)=>tr?t:en;
+const inputs=[10,100,150,100].map((m,i)=>{
+ let l=document.createElement('label');
+ l.innerHTML='<span></span><output></output><input type="range" min="'+(i?0:1)+'" max="'+m+'" value="'+presets[0][i]+'">';
+ $('.controls').append(l);let a=l.querySelector('input');a.oninput=draw;return a;
+});
+const buttons=[...document.querySelectorAll('[data-scene]')];
+function translate(){
+ document.documentElement.lang=tr?'tr':'en';$('#lang').textContent=text('Türkçe','English');
+ $('#help').textContent=text('Drag the ring, tap the wall or use the arrow keys. Brighter dots contribute more.','Halkayı sürükle, duvara dokun veya ok tuşlarını kullan. Parlak noktaların katkısı daha fazla.');
+ $('#note').textContent=text('Offline simulation · 28 RGB samples · No devices connected','Çevrimdışı simülasyon · 28 RGB örneği · Cihaz bağlantısı yok');
+ $('#reset').textContent=text('Reset','Sıfırla');wall.setAttribute('aria-label',text('Lamp position','Lamba konumu'));
+ buttons.forEach((b,i)=>b.textContent=text(['Dusk','Aurora','Ember'][i],['Gün batımı','Kutup ışığı','Köz'][i]));
+ inputs.forEach((a,i)=>{let n=text(['Spread','Sharpness','Saturation','Brightness'][i],['Yayılım','Keskinlik','Doygunluk','Parlaklık'][i]);a.previousSibling.previousSibling.textContent=n;a.setAttribute('aria-label',n)});draw()
+}
+const colors=[['#024e77','#00d8df','#837aff','#f4a3bf','#ff874e','#692551'],['#081847','#2969b0','#00efb8','#c9ff9e','#8051e2','#170d40'],['#401233','#ad2439','#f56427','#ffdf71','#e63d28','#2b123f']];
+let p=[];
+[5,9,5,9].forEach((n,k)=>{for(let i=0;i<n;i++){let f=(i+.5)/n;p.push([[.28,.26+.44*(1-f)],[.28+.44*f,.26],[.72,.26+.44*f],[.72-.44*f,.70]][k])}});
+function compute(px,py,samples,spread,sharp,sat,bright){
+ let d=p.map(([a,b])=>Math.hypot((px-a)*16/9,py-b)),min=Math.min(...d),near=samples[d.indexOf(min)];
+ let w=d.map(v=>Math.exp(-Math.pow((v-min)/(.03+spread*.03),2))).map(v=>v>=.01?v:0),sum=w.reduce((a,b)=>a+b);
+ let rgb=[0,1,2].map(k=>{let c=samples.reduce((v,a,j)=>v+a[k]*w[j]/sum,0);return c+(near[k]-c)*sharp/100});
+ let l=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+ return {w,rgb:rgb.map(c=>Math.round(Math.max(0,Math.min(255,l+(c-l)*sat/100))*bright/100))}
+}
+const bg=document.createElement('canvas');bg.width=1440;bg.height=810;
+let samples=[];
+function landscape(){
+ const c=bg.getContext('2d'),a=colors[scene];c.fillStyle='#101b2d';c.fillRect(0,0,1440,810);
+ let sky=c.createLinearGradient(395,217,1020,467);
+ a.forEach((h,i)=>sky.addColorStop(i/5,h));c.shadowColor=a[2];c.shadowBlur=110;c.fillStyle=sky;c.fillRect(399,205,642,368);c.shadowBlur=0;
+ c.fillStyle='#050810';c.fillRect(391,199,658,380);c.fillStyle=sky;c.fillRect(399,207,642,364);
+ c.save();c.beginPath();c.rect(399,207,642,364);c.clip();
+ c.fillStyle='#fffa';for(let j=0;j<78;j++)c.fillRect(402+(j*713%631),213+(j*j*67%125),2,2);
+ c.fillStyle='#fff2bc';c.shadowBlur=52;c.shadowColor='#ffd48d';c.beginPath();c.arc(862,341,44,0,7);c.fill();c.shadowBlur=0;
+ for(let j=0;j<4;j++){c.fillStyle=['#38316766','#24235c88','#141838ac','#070e29c0'][j];c.beginPath();c.moveTo(396,485);for(let i=396;i<1045;i++){let h=360+j*32+Math.sin(i/67+j)*34+Math.sin(i/27+2*j)*17+Math.cos(i/9)*3+Math.sin(i*.83)*1.7;c.lineTo(i,h)}c.lineTo(1045,498);c.fill()}
+ c.fillStyle=sky;c.fillRect(395,478,652,100);
+ for(let i=0;i<340;i++){let k=400+(i*97%640);c.fillStyle=Math.abs(k-860)<42?'#fff5c880':'#141c4d58';c.fillRect(k,479+(i*53%93),5+i%45,1+i%3)}
+ c.restore();c.fillStyle='#050912';c.fillRect(683,579,74,22);c.fillRect(591,600,258,7);c.fillRect(215,610,1010,13);
+ samples=p.map(([a,b])=>Array.from(c.getImageData(Math.round(a*1440),Math.round(b*810),1,1).data.slice(0,3)))
+}
+function draw(){
+ g.drawImage(bg,0,0);let values=inputs.map((a,i)=>{a.previousSibling.textContent=a.value+(i?'%':'');return +a.value});
+ const {w,rgb}=compute(x,y,samples,...values),color='#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
+ const X=x*1440,Y=y*810;let glow=g.createRadialGradient(X,Y,12,X,Y,246);glow.addColorStop(0,color+'df');glow.addColorStop(1,color+'00');g.fillStyle=glow;g.fillRect(0,0,1440,810);
+ function dot(a,b,r,h){g.fillStyle=h;g.beginPath();g.arc(a,b,r,0,Math.PI*2);g.fill()}
+ p.forEach(([a,b],j)=>{let k=a*1440,l=b*810;g.globalAlpha=.27+w[j]*.73;dot(k,l,10+5*w[j],'#050817');dot(k,l,6+5*w[j],'rgb('+samples[j]+')');g.globalAlpha=1});
+ dot(X,Y,41,'#081220aa');dot(X,Y,35,'#fff');dot(X,Y,30,'#101721');dot(X,Y,23,color);
+ g.fillStyle='#f5faff';g.font='600 37px monospace';g.fillText(color,64,751);
+ g.fillStyle='#abbdd4';g.font='32px monospace';g.fillText('RGB  '+rgb.join('  '),288,751);
+ g.fillText('X '+x.toFixed(2)+'   Y '+y.toFixed(2),990,751);
+ $('#hex').textContent=color;$('#chip').style.background=color;$('#xy').textContent='RGB  '+rgb.join(' · ');
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===scene));$('#play').textContent=playing?text('Pause','Duraklat'):text('Auto move','Oynat')
+}
+function place(a,b){x=Math.max(.03,Math.min(.97,a));y=Math.max(.055,Math.min(.945,b));draw()}
+function move(e){let r=wall.getBoundingClientRect();place((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)}
+wall.onpointerdown=e=>{playing=false;drag=true;wall.setPointerCapture(e.pointerId);move(e)};
+wall.onpointermove=e=>{if(drag)move(e)};wall.onlostpointercapture=wall.onpointercancel=wall.onpointerup=()=>drag=false;
+wall.onkeydown=e=>{let a={ArrowLeft:[-.02,0],ArrowRight:[.02,0],ArrowUp:[0,-.02],ArrowDown:[0,.02]}[e.key];if(a){playing=false;e.preventDefault();place(x+a[0],y+a[1])}};
+buttons.forEach((b,i)=>b.onclick=()=>{scene=i;landscape();draw()});
+$('#lang').onclick=()=>{tr=!tr;translate()};
+$('#reset').onclick=()=>{playing=false;phase=0;scene=0;landscape();inputs.forEach((a,i)=>a.value=presets[0][i]);place(.17,.48)};
+let start=0,frame=0;
+function orbit(t){place(.5-.33*Math.cos(t),.48-.345*Math.sin(t))}
+function animate(now){if(!playing)return;phase=(now-start)/1600;orbit(phase);frame=requestAnimationFrame(animate)}
+$('#play').onclick=()=>{playing=!playing;cancelAnimationFrame(frame);if(playing){start=performance.now()-phase*1600;frame=requestAnimationFrame(animate)}draw()};
+landscape();translate()
+</script></html>
